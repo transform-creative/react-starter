@@ -1,6 +1,12 @@
+import { useEffect, useRef } from "react";
 import { PopUpModal } from "~/presentation/elements/PopUpModal";
 import type { CartItem } from "./StepperBL";
 import { formatDollars } from "~/data/Objects";
+import {
+  logPaymentActivity,
+  PAYMENT_ACTION,
+  type ActivityContext,
+} from "~/data/Analytics";
 
 export interface PaymentSuccessModalProps {
   active: boolean;
@@ -13,6 +19,8 @@ export interface PaymentSuccessModalProps {
   ctaHref?: string;
   onCta?: () => void;
   onClose: () => void;
+  /** Session + brand for the `payment.success` analytics row. Optional. */
+  context?: ActivityContext;
 }
 
 /******************************
@@ -31,12 +39,32 @@ export function PaymentSuccessModal({
   ctaLabel,
   onCta,
   onClose,
+  context = null,
 }: PaymentSuccessModalProps) {
-  const total =
-    cart.reduce(
-      (sum, item) => sum + item.product.amount * item.quantity,
-      0,
-    ) / 100;
+  const totalCents = cart.reduce(
+    (sum, item) =>
+      sum + item.product.amount * item.quantity,
+    0,
+  );
+  const total = totalCents / 100;
+  const logged = useRef(false);
+
+  // Log the funnel's last step once per showing.
+  useEffect(() => {
+    if (!active) {
+      logged.current = false;
+      return;
+    }
+    if (logged.current) return;
+    logged.current = true;
+    logPaymentActivity(
+      PAYMENT_ACTION.PAYMENT_SUCCESS,
+      context,
+      {
+        amount_cents: totalCents,
+      },
+    );
+  }, [active, context, totalCents]);
 
   return (
     <PopUpModal
@@ -51,12 +79,19 @@ export function PaymentSuccessModal({
     >
       <h3 className="center mt-10">{title}</h3>
 
-      <p style={{ textAlign: "center" }} className="mt-10">
-        A receipt has been sent to <strong>{email}</strong>
+      <p
+        style={{ textAlign: "center" }}
+        className="mt-10"
+      >
+        A receipt has been sent to{" "}
+        <strong>{email}</strong>
       </p>
 
       {body && (
-        <p style={{ textAlign: "center" }} className="mt-10">
+        <p
+          style={{ textAlign: "center" }}
+          className="mt-10"
+        >
           {body}
         </p>
       )}
