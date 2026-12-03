@@ -21,6 +21,12 @@ import { Icon } from "../Icon";
 import { IoniconName } from "~/data/Ionicons";
 import { logError } from "~/database/Auth";
 import {
+  logPaymentActivity,
+  PAYMENT_ACTION,
+  type PaymentActivityExtra,
+  type PaymentAction,
+} from "~/data/Analytics";
+import {
   formatCents,
   formatDollars,
 } from "~/data/Objects";
@@ -83,6 +89,7 @@ export function PaymentStepper({
   metadata,
   message,
   calculateCoverage,
+  openSource,
   onClose,
 }: PaymentStepperProps) {
   const containerRef =
@@ -109,6 +116,42 @@ export function PaymentStepper({
     useState(coverageDefaultsToOn);
   const [coverageFee, setCoverageFee] =
     useState(0);
+
+  /************************************************
+   * Funnel analytics — fire-and-forget, never blocks the checkout
+   */
+  function track(
+    action: PaymentAction,
+    extra: PaymentActivityExtra = {},
+  ) {
+    logPaymentActivity(action, context, {
+      amount_cents: Math.round(amount * 100),
+      currency: payment.currency,
+      is_order: !!isOrder,
+      ...extra,
+    });
+  }
+
+  /************************************************
+   * Move between steps, logging the transition
+   */
+  function goToStep(to: number) {
+    track(PAYMENT_ACTION.STEPPER_STEP_CHANGE, {
+      from_step: step,
+      to_step: to,
+    });
+    setStep(to);
+  }
+
+  /************************************************
+   * Close the stepper, logging the step it was abandoned on
+   */
+  function handleClose() {
+    track(PAYMENT_ACTION.STEPPER_CLOSE, {
+      from_step: step,
+    });
+    onClose();
+  }
 
   /************************************************
    * GSAP Animation Logic (Scoped to containerRef)
@@ -170,7 +213,8 @@ export function PaymentStepper({
     if (step >= 2) return;
     setIdentity((prev) => ({
       ...prev,
-      email: context.session?.user.email ?? prev.email,
+      email:
+        context.session?.user.email ?? prev.email,
     }));
   }, [context.session]);
 
@@ -204,7 +248,8 @@ export function PaymentStepper({
       cart: cart,
       returnUrl: successUrl,
       metadata: {
-        origin_site: context.brandConfig.origin_site,
+        origin_site:
+          context.brandConfig.origin_site,
         ...metadata,
       },
     });
@@ -213,7 +258,27 @@ export function PaymentStepper({
         Math.round(calculateCoverage(total)) /
           100,
       );
-    if (isOrder) setStep(1);
+    logPaymentActivity(
+      PAYMENT_ACTION.STEPPER_OPEN,
+      context,
+      {
+        amount_cents: Math.round(total * 100),
+        is_order: !!isOrder,
+        open_source: openSource ?? "unknown",
+      },
+    );
+    if (isOrder) {
+      // Orders skip the amount step — the cart already fixes it.
+      logPaymentActivity(
+        PAYMENT_ACTION.STEPPER_AMOUNT_SUBMIT,
+        context,
+        {
+          amount_cents: Math.round(total * 100),
+          is_order: true,
+        },
+      );
+      setStep(1);
+    }
   }, [active]);
 
   /*********************************
@@ -279,9 +344,12 @@ export function PaymentStepper({
   /******************************
    * Runs after user submits identity form
    */
-  async function onIdentityNext(identity: Identity) {
+  async function onIdentityNext(
+    identity: Identity,
+  ) {
     setIdentity(identity);
-    setStep(2);
+    track(PAYMENT_ACTION.STEPPER_IDENTITY_SUBMIT);
+    goToStep(2);
   }
 
   /***********************************************
@@ -320,20 +388,37 @@ export function PaymentStepper({
             minAmount={minAmount}
             options={options}
             coverageSelected={coverageSelected}
-            onNext={() => setStep(1)}
+            onNext={() => {
+              track(
+                PAYMENT_ACTION.STEPPER_AMOUNT_SUBMIT,
+                { freq: payment.freq ?? null },
+              );
+              goToStep(1);
+            }}
             freq={payment.freq || null}
-            onFreqChange={(f) =>
+            onFreqChange={(f) => {
+              track(
+                PAYMENT_ACTION.STEPPER_FREQ_CHANGE,
+                { freq: f || null },
+              );
               setPayment({
                 ...payment,
                 freq: f || undefined,
-              })
-            }
+              });
+            }}
             coverageFee={coverageFee}
-            onCoverageChange={() =>
+            onCoverageChange={() => {
+              track(
+                PAYMENT_ACTION.STEPPER_COVERAGE_TOGGLE,
+                {
+                  coverage_selected:
+                    !coverageSelected,
+                },
+              );
               setCoverageSelected(
                 !coverageSelected,
-              )
-            }
+              );
+            }}
             directDebitLink={directDebitLink}
             bankDetails={bankDetails}
           />
@@ -353,7 +438,7 @@ export function PaymentStepper({
               })
             }
             isOrder={isOrder}
-            onBack={() => setStep(0)}
+            onBack={() => goToStep(0)}
             onNext={onIdentityNext}
             amount={amount}
             context={context}
@@ -365,7 +450,7 @@ export function PaymentStepper({
             context={context}
             identity={identity}
             paymentProps={payment}
-            onBack={() => setStep(1)}
+            onBack={() => goToStep(1)}
           />
         );
       default:
@@ -377,7 +462,7 @@ export function PaymentStepper({
     <SlideOutModal
       active={active}
       width={context.inShrink ? "90vw" : 400}
-      onClose={onClose}
+      onClose={handleClose}
       style={{ zIndex: 50 }}
       context={context}
     >

@@ -91,6 +91,12 @@ export interface PaymentStepperProps extends ActivatableElement {
   bankDetails?: {name: string; bsb: string; account: string};
   metadata?: {};
   calculateCoverage?: (amt: number) => number;
+  /**
+   * Short stable code for the button/location that opened the stepper
+   * (e.g. "navbar", "hero"). Logged on `stepper.open` so the admin funnel can
+   * attribute opens. See ~/data/Analytics.
+   */
+  openSource?: string;
 }
 
 export type CartItem = {

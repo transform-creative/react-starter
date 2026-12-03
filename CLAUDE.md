@@ -219,6 +219,18 @@ The modal hits the `stripe-checkout` edge function which creates an embedded Str
 
 ---
 
+## Analytics (donation funnel)
+
+First-party, no third-party tracker. `app/data/Analytics.ts` writes funnel rows to `audit_logs` (`event_type = 'payment_activity'`) through `insertLog` → `insert-logs`; the `PaymentStepper` and `PaymentSuccessModal` already log every step. Each row carries a `visitor_id` (localStorage) and `session_id` (sessionStorage).
+
+- Use `PAYMENT_ACTION` codes, never free text — the funnel query groups on `metadata->>'action'`.
+- Pass `openSource` (a short stable code like `"navbar"`) to `setPaymentStepper` so opens can be attributed.
+- Admin view: `fetchActivityFunnel()` → `<FunnelChart steps={PAYMENT_FUNNEL_STEPS} counts={...} />`. Needs `app/setup/SqlFunctions/get_activity_funnel.sql` applied (admin-only RPC; `audit_logs` has no SELECT policy).
+- A/B tagging: whatever assigns variants sets the `ab` cookie to `<key>.<a|b>` (`app/data/Experiments.ts`); rows then carry `mode = '<key>:<variant>'`.
+- Nothing is written in development — `insertLog` only `console.info`s there.
+
+---
+
 ## Edge Functions
 
 | Function          | Purpose                                                                  |
