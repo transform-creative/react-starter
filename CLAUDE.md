@@ -287,6 +287,17 @@ npm run render-auth-emails  # Re-render supabase/templates/magic_link.html
 
 ---
 
+## Dependency security
+
+`.github/workflows/daily-vuln-scan.yml` runs `npm audit --audit-level=high` and OSV-Scanner daily; a failure opens a `security` issue (Essential Eight ML1: patch high/critical within 2 weeks).
+
+- **Try `npm update` first.** Most findings are transitive and the parent's range already allows the patched version, so a lockfile refresh is the whole fix. Add an `overrides` entry only when the range really excludes the fix: Dependabot never maintains overrides.
+- **Write the lockfile with a modern npm** (`npx npm@12.0.2 update`). Older npm strips the wasm32 `@emnapi/*` entries, and `npm ci` then fails on Linux.
+- **`react-router` and every `@react-router/*` package move together** (they peer on the same minor). Dependabot bumps `react-router` alone. If `npm install` throws an `ERESOLVE` naming a peer you're already asking for, delete those packages' lockfile entries and `node_modules` folders and reinstall.
+- **`osv-scanner.toml` is the mute list.** Only add an entry when the vulnerable path is unreachable _and_ there is no forward fix. `npm audit` ignores it, so the muted Quill advisory still shows as 1 low finding locally.
+
+---
+
 ## Rules
 
 - Never use default exports (route files are the exception — React Router requires them)
