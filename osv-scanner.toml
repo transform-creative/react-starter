@@ -1,0 +1,7 @@
+# OSV-Scanner mute list. The daily vuln scan reads this from the repo root.
+# Bar for an entry: the vulnerable path is unreachable here AND there is no
+# forward fix. Delete an entry when OSV reports it as an unused ignore.
+
+[[IgnoredVulns]]
+id = "GHSA-v3m3-f69x-jf25"
+reason = "Quill 2.0.3 XSS via HTML export. The starter never uses Quill's HTML export, and all editor HTML goes through sanitizeQuillHtml (DOMPurify) before render. npm's only 'fix' is a downgrade to 2.0.2."
