@@ -80,3 +80,33 @@ This is wired through `ImageHandler`'s optional `moderationFn` prop — opt in p
 ## Logging
 
 Errors flow through `logError()` in `database/Auth.tsx`, which writes to the `insert-logs` edge function. Avoid `console.error` in shipped code — it doesn't reach the audit log.
+
+---
+
+## Database tamper alerts
+
+`logError()` only sees what the app does. Someone holding a leaked service-role key or database password never touches the app, so five SQL files in `app/setup/SqlFunctions/` watch the database itself and email the security inbox straight away:
+
+| Alert | What it catches |
+|-------|-----------------|
+| Admin role change | A user is given or loses `role = admin`, or an admin account is deleted |
+| Schema change (DDL) | A table, function, trigger, policy, view or extension is created, altered or dropped, or `GRANT`/`REVOKE` runs — how a backdoor is planted or an alert switched off |
+| Mass delete | One statement deletes 3+ rows from a watched table, or any `TRUNCATE` |
+| Scheduled job | A `pg_cron` job is added, changed or removed — how access survives a password reset |
+| Outbound request | `pg_net` calls a host that isn't on the allow-list — how data leaves with no client connection |
+
+Each alert is also kept as a row in `public.security_alerts` (admins can read it; nothing signed-in can write or delete it).
+
+Setup, per project:
+
+1. Create the email queue if it doesn't exist (`select pgmq.create('general_email_queue');`) and apply `is_admin.sql`
+2. In `security_alert_helper.sql` set `c_recipient` and `c_app`; in `security_cron_net_alert.sql` set `c_allowed_hosts`; in `security_mass_delete_alert.sql` set `c_tables`
+3. Apply `security_alert_helper.sql` first, then the other four
+4. Grant yourself admin on a test account and check the email arrives
+
+Known limits, by design or by Postgres:
+
+- Anyone who can run DDL can drop a trigger before acting. The DDL alert emails on that drop, but `ALTER EVENT TRIGGER ... DISABLE` and role commands (`CREATE ROLE`, `ALTER ROLE ... PASSWORD`) never fire event triggers
+- Hosted Supabase currently refuses the `postgres` role a trigger on `cron.job`; the file warns and skips, and Postgres logs are the fallback
+- The mass-delete threshold is per statement, so deleting one or two rows at a time never alerts
+- There is no de-duplication: applying a migration sends one email per statement. Any "already alerted" state would be writable by the attacker the alerts exist to catch

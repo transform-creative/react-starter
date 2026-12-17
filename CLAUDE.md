@@ -26,6 +26,7 @@ When bootstrapping a new project from this template, update:
 - [ ] `vercel.json` — extend the CSP `connect-src` / `img-src` for any extra services
 - [ ] `supabase/templates/magic_link.html` — re-render via `npm run render-auth-emails` after editing `MagicLinkEmail.tsx`
 - [ ] `app/routes.ts` and `app/routes/IndexRoute.tsx` — replace the placeholder landing page
+- [ ] `app/setup/SqlFunctions/security_*.sql` — set the alert inbox, allowed outbound hosts and watched tables, then apply (see Security alerts)
 
 ---
 
@@ -228,6 +229,26 @@ The modal hits the `stripe-checkout` edge function which creates an embedded Str
 | `moderate-image`  | Google Vision SafeSearch on uploads, quarantine → destination bucket     |
 
 Deploy via `npm run deploy:<function-name>` after replacing `<PROJECT_REF>` in `package.json`.
+
+---
+
+## Security alerts
+
+Five SQL files in `app/setup/SqlFunctions/` email the security inbox when something an intruder would do happens in the database. Apply `security_alert_helper.sql` first; the rest all call its `send_security_alert()`.
+
+| File                             | Emails when                                                               |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| `security_alert_helper.sql`      | (shared sink: `security_alerts` table + `error.logged` email)              |
+| `admin_role_change_alert.sql`    | a user gains or loses `role = admin`, or an admin account is deleted      |
+| `security_ddl_alert.sql`         | any table/function/trigger/policy/grant is created, altered or dropped    |
+| `security_mass_delete_alert.sql` | one statement deletes 3+ rows from a watched table, or any `TRUNCATE`     |
+| `security_cron_net_alert.sql`    | a `cron.job` changes, or `pg_net` calls a host not on the allow-list      |
+
+- Three placeholders to replace: `c_recipient` / `c_app` (helper), `c_allowed_hosts` (cron/net), `c_tables` (mass delete). With `c_recipient` unset, alerts are recorded but not emailed.
+- **Never add de-duplication or a cooldown that reads stored state**, and keep the recipient a constant in the function: anyone with service-role or postgres access could pre-seed that state, or repoint a settings row, and silence their own alerts.
+- Only the admin trigger lets a failed alert roll the change back. The others catch and `RAISE WARNING` so they never block normal work.
+- Applying any SQL file sends one DDL email per statement. That is expected.
+- `security_alerts` is admin-read-only under RLS — the natural source for an admin dashboard "Security" tab.
 
 ---
 
